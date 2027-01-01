@@ -2,7 +2,7 @@ name: App veröffentlichen
 on:
   push: { branches: [main] }
   workflow_dispatch:
-permissions: { contents: read, pages: write, id-token: write }
+permissions: { actions: read, contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   deploy:
@@ -17,5 +17,16 @@ jobs:
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
+      # Steht die Pages-Quelle auf „Deploy from a branch“, stellt GitHub zusätzlich den rohen Quellcode online.
+      # Darauf warten, damit die gebaute App immer zuletzt veröffentlicht wird.
+      - name: Branch-Veröffentlichung abwarten
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for i in $(seq 1 36); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=50" --jq '[.workflow_runs[] | select(.path | startswith("dynamic/pages")) | select(.status != "completed")] | length')
+            [ "$n" = 0 ] && exit 0
+            sleep 5
+          done
+          echo "::error::Die Branch-Veröffentlichung wurde nicht fertig."; exit 1
       - id: d
         uses: actions/deploy-pages@v4
