@@ -199,6 +199,24 @@ export const useTraining = defineStore('training', () => {
     data.sessions.sort(byNewest)
     return done
   }
+  /** Hakt die ganze Einheit ab; ohne laufendes Training wird die geplante Einheit direkt gespeichert. */
+  async function complete(w: Workout | null, durationMin: number, date: string) {
+    if (!session.value) {
+      if (!w) return null
+      start(w)
+      session.value!.date = date
+    }
+    for (const e of countable.value) if (!e.done && !e.skipped) toggleExercise(e)
+    return finish(durationMin)
+  }
+  /** Nimmt den Abschluss zurück: Das Training läuft mit allen Werten weiter. */
+  async function reopen(s: Session) {
+    if (session.value) return
+    const now = Date.now()
+    data.sessions = data.sessions.filter((x) => x.id !== s.id)
+    data.active = { ...idb.plain(s), status: 'active', finishedAt: null, activeMs: s.durationMin * 60_000, lastActivityAt: now }
+    await data.save('sessions', data.active)
+  }
   async function discard() {
     const s = session.value
     if (!s) return
@@ -209,6 +227,6 @@ export const useTraining = defineStore('training', () => {
 
   return {
     session, elapsed, countable, doneCount, openCount, skippedCount, full, progress, replace, canUndoReplace, undoReplace, replacement, cardioMs, start, addExercise, toggleSet, toggleExercise, setWeight, editWeight,
-    addSet, removeSet, setSkipped, toggleCardio, resetCardio, tick, finish, discard, touch,
+    addSet, removeSet, setSkipped, toggleCardio, resetCardio, tick, finish, complete, reopen, discard, touch,
   }
 })

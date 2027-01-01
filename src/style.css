@@ -42,7 +42,9 @@ html { scroll-padding: 110px 0 170px; }
 .check { display: grid; place-items: center; width: 48px; height: 48px; flex: none; position: relative; cursor: pointer; }
 .check input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .check span { width: 34px; height: 34px; border-radius: 10px; border: 2px solid rgba(var(--v-theme-on-surface), .6); display: grid; place-items: center; transition: background .15s, border-color .15s; }
-.check.big span { border-radius: 50%; }
+.check.big span { width: 38px; height: 38px; border-width: 2.5px; border-color: rgba(var(--v-theme-on-surface), .8); }
+.check input:disabled { cursor: default; }
+.check.cap { height: auto; min-height: 48px; width: 56px; gap: 3px; } .check.cap small { font-size: .78rem; line-height: 1; }
 .check span::after { content: ''; width: 9px; height: 16px; margin-top: -4px; border: solid rgb(var(--v-theme-on-primary)); border-width: 0 3px 3px 0; transform: rotate(45deg) scale(0); transition: transform .15s; }
 .check input:checked + span { background: rgb(var(--v-theme-primary)); border-color: rgb(var(--v-theme-primary)); }
 .check input:checked + span::after { transform: rotate(45deg) scale(1); }

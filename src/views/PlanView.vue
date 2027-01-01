@@ -4,20 +4,32 @@ import { useRouter } from 'vue-router'
 import { Archive, ArchiveRestore, CalendarSync, Check, Copy, EllipsisVertical, House, Pencil, Plus, Trash2 } from '@lucide/vue'
 import type { Plan, Workout } from '../types'
 import { useData } from '../stores/data'
-import { estimateMinutes, uid } from '../lib/calc'
+import { useTraining } from '../stores/training'
+import { estimateMinutes, uid, wasTrained } from '../lib/calc'
 import { limitHint } from '../lib/planning'
 import { plannedSets } from '../lib/analysis'
 import { plain } from '../lib/db'
 import { fmtShort, mondayOf, WEEKDAYS, addDays } from '../lib/dates'
+import CompleteDialog from '../components/CompleteDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
-const data = useData(), router = useRouter()
+const data = useData(), t = useTraining(), router = useRouter()
 const monday = computed(() => mondayOf(data.today))
 const days = computed(() => data.week.map((d) => ({
   ...d, all: data.plan.workouts.filter((w) => data.effectiveDay(w, monday.value) === d.weekday),
 })))
 const loose = computed(() => data.plan.workouts.filter((w) => w.weekday == null && data.effectiveDay(w, monday.value) == null))
-const doneIn = (w: Workout) => data.sessions.find((s) => s.workoutId === w.id && s.date >= monday.value)
+const doneIn = (w: Workout) => data.sessions.find((s) => s.workoutId === w.id && s.date >= monday.value && s.exercises.some(wasTrained))
+const unit = ref<Workout | null>(null), unitDate = ref(''), completeOpen = ref(false), reopenOpen = ref(false)
+/** Vergangene Tage dieser Woche werden unter ihrem Datum gespeichert, alle anderen unter heute. */
+function toggleUnit(ev: Event, w: Workout, date: string) {
+  const s = doneIn(w);
+  (ev.target as HTMLInputElement).checked = !!s
+  if (t.session && (s || t.session.workoutId !== w.id)) { data.toast = `Schließe zuerst dein laufendes Training „${t.session.title}“ ab.`; return }
+  unit.value = w; unitDate.value = date && date < data.today ? date : data.today
+  if (s) reopenOpen.value = true; else completeOpen.value = true
+}
+async function reopen() { const s = unit.value && doneIn(unit.value); if (s) { await t.reopen(s); await router.push('/training') } }
 
 const load = computed(() => plannedSets(data.plan, data.exById))
 const most = computed(() => Math.max(1, ...load.value.map((l) => l[1])))
@@ -66,11 +78,12 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
     <h2>{{ data.plan.name }}</h2>
 
     <div class="stack">
-      <div v-for="d in [...days, ...(loose.length ? [{ weekday: 0, date: '', all: loose, state: 'rest' }] : [])]" :key="d.weekday" class="dayrow">
+      <div v-for="d in [...days, ...(loose.length ? [{ weekday: 0, date: '', all: loose, state: 'rest' }] : [])]" :key="d.weekday" class="dayrow" :class="{ has: d.all.length }">
         <div class="dl" :class="{ now: d.date === data.today }"><b>{{ d.weekday ? WEEKDAYS[d.weekday - 1] : 'Ohne festen Tag' }}</b><span v-if="d.date" class="small muted">{{ fmtShort(d.date) }}</span></div>
         <div class="stack grow" style="gap: 8px">
           <p v-if="!d.all.length" class="muted reg">Regeneration</p>
           <v-card v-for="w in d.all" :key="w.id" class="row w">
+            <label class="check big"><input type="checkbox" :checked="!!doneIn(w)" :disabled="!w.items.length" :aria-label="`${w.title} diese Woche abgeschlossen`" @change="toggleUnit($event, w, d.date)" /><span /></label>
             <button type="button" class="tap grow" :aria-label="`${w.title} bearbeiten`" @click="edit(w)">
               <h3>{{ w.title }}</h3>
               <span class="small muted">{{ w.items.length }} Übungen · ≈ {{ estimateMinutes(w, data.exById, data.settings.restSeconds) }} min</span>
@@ -99,6 +112,9 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
     <v-card class="pad stack"><h2>Geplante Sätze pro Woche</h2>
       <div v-for="[r, n] in load" :key="r" class="ld"><span>{{ r }}</span><span class="tr" aria-hidden="true"><i :style="{ width: `${n / most * 100}%` }" /></span><b class="num">{{ n }}</b></div>
       <p class="small muted">Sortiert nach deinem Schwerpunkt, optionales Heimtraining eingeschlossen.</p></v-card>
+
+    <CompleteDialog v-model="completeOpen" :workout="unit" :date="unitDate" />
+    <ConfirmDialog v-model="reopenOpen" title="Einheit wieder öffnen?" text="Das Training läuft dann weiter. Alle eingetragenen Werte bleiben erhalten." action="Wieder öffnen" @confirm="reopen" />
 
     <v-dialog v-model="moveOpen" aria-label="Training verschieben">
       <v-card v-if="move" class="pad stack">
@@ -141,9 +157,10 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
 .dl { width: 92px; flex: none; display: flex; flex-direction: column; padding-top: 12px; overflow-wrap: anywhere; }
 .dl.now b { color: rgb(var(--v-theme-primary)); }
 .reg { padding: 12px 0; }
-.w { padding: 12px 4px 12px 14px; display: flex; }
+.w { padding: 12px 4px 12px 6px; display: flex; gap: 6px; }
 .chip svg { display: inline; vertical-align: -2px; }
 .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
 .pl { padding: 10px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .12); }
+@media (max-width: 480px) { .dayrow.has { flex-direction: column; align-items: stretch; gap: 6px; } .has .dl { width: auto; flex-direction: row; gap: 8px; align-items: baseline; padding-top: 6px; } }
 @media (min-width: 840px) { .dl { width: 150px; } }
 </style>

@@ -76,8 +76,8 @@ async function replace(id: string, permanent: boolean) {
         <span class="small muted">{{ target }}<template v-if="status !== 'planned'"> · <b class="st" :class="status">{{ STATUS_LABEL[status] }}</b></template></span>
         <span class="small muted row" style="gap: 4px">{{ entry.primary.join(', ') }}<component :is="open ? ChevronUp : ChevronDown" :size="18" aria-hidden="true" /></span>
       </button>
-      <label class="check big"><input type="checkbox" :checked="entry.done" :aria-label="`${entry.name} komplett erledigt`"
-        @change="unlockAudio(); t.toggleExercise(entry)" /><span /></label>
+      <label class="check big cap"><input type="checkbox" :checked="entry.done" :aria-label="`${entry.name} komplett erledigt`"
+        @change="unlockAudio(); t.toggleExercise(entry)" /><span /><small aria-hidden="true">{{ entry.done ? 'Fertig' : 'Übung' }}</small></label>
     </div>
 
     <div v-if="rate" class="rate stack" style="gap: 6px">

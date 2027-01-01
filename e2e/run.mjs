@@ -108,6 +108,26 @@ const tests = {
     assert.equal(await c.getByLabel('Satz 2 Wiederholungen').inputValue(), '11')
     return p
   },
+  async 'Checkboxen: Übung und ganze Einheit in Heute und Plan'() {
+    const p = await open({ time: '2027-01-06T10:00:00+01:00' }) // Mittwoch
+    const unit = p.getByLabel('Ganze Einheit abgeschlossen'), press = (l) => l.locator('xpath=..').click()
+    await press(p.getByLabel('Mid Row erledigt')); await p.getByText('Läuft gerade').waitFor(); await p.getByText('1 von 8 Übungen erledigt').waitFor()
+    await p.reload(); assert.ok(await p.getByLabel('Mid Row erledigt').isChecked(), 'bleibt gespeichert')
+    await press(p.getByLabel('Mid Row erledigt')); await p.getByText('0 von 8 Übungen erledigt').waitFor(); await press(p.getByLabel('Mid Row erledigt'))
+    await go(p, '/plan'); await press(p.getByLabel('Brust & Trizeps diese Woche abgeschlossen')); await p.getByText('Schließe zuerst dein laufendes Training').waitFor()
+    assert.ok(!await p.getByLabel('Brust & Trizeps diese Woche abgeschlossen').isChecked())
+    await go(p, '/'); await press(unit); await p.getByRole('button', { name: 'Abbrechen' }).click(); assert.ok(!await unit.isChecked())
+    await press(unit); await p.getByRole('button', { name: 'Abschließen', exact: true }).click()
+    await p.getByText('8 von 8 Übungen erledigt').waitFor(); assert.ok(await unit.isChecked())
+    await press(unit); await p.getByRole('button', { name: 'Wieder öffnen' }).click(); await p.getByText('Läuft gerade').waitFor(); assert.ok(await p.getByLabel('Mid Row erledigt').isChecked())
+    await press(unit); await p.getByRole('button', { name: 'Abschließen', exact: true }).click(); await p.getByText('Heute erledigt').waitFor()
+    // Vergessener Montag: direkt im Plan nachtragen, gespeichert unter Montag
+    await go(p, '/plan'); const mo = p.getByLabel('Brust & Trizeps diese Woche abgeschlossen'); await press(mo); await p.getByRole('dialog').getByText('Montag, 4. Januar').waitFor()
+    await p.getByRole('button', { name: 'Abschließen', exact: true }).click(); await p.getByRole('dialog').waitFor({ state: 'hidden' }); assert.ok(await mo.isChecked())
+    await p.reload(); await mo.waitFor(); assert.ok(await mo.isChecked())
+    await go(p, '/'); assert.match(await p.locator('.day').first().getAttribute('aria-label'), /Montag: erledigt/)
+    return p
+  },
   async 'Plan: Reihenfolge, Verschieben, Duplizieren, eigener Plan'() {
     const p = await open({ viewport: { width: 1000, height: 1400 }, time: '2027-01-04T10:00:00+01:00' })
     await go(p, '/plan/mo')

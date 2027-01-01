@@ -2,13 +2,15 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Check, Circle, Leaf, Play, Repeat2 } from '@lucide/vue'
-import type { Workout } from '../types'
+import type { SessionExercise, Workout } from '../types'
 import { useData } from '../stores/data'
 import { useTraining } from '../stores/training'
-import { cardioMinutes, estimateMinutes, isCardio, num, regionsOf, repsLabel } from '../lib/calc'
+import { cardioMinutes, estimateMinutes, isCardio, num, regionsOf, repsLabel, STATUS_LABEL, statusOf } from '../lib/calc'
 import { fmtLong, WEEKDAYS, WEEKDAYS_SHORT } from '../lib/dates'
 import { unlockAudio } from '../lib/device'
 import EquipmentPhoto from '../components/EquipmentPhoto.vue'
+import CompleteDialog from '../components/CompleteDialog.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const data = useData(), t = useTraining(), router = useRouter()
 const picker = ref(false)
@@ -35,8 +37,8 @@ const title = computed(() => t.session?.title ?? workout.value?.title ?? shown.v
 const muscles = computed(() => regionsOf(
   t.session ? active.value.flatMap((e) => e.primary) : workout.value ? items.value.flatMap((x) => x.e.primary) : shown.value?.exercises.flatMap((e) => e.primary) ?? [],
 ))
-const total = computed(() => t.session ? t.countable.length : workout.value ? items.value.length : shown.value?.exercises.length ?? 0)
-const done = computed(() => t.session ? t.doneCount : shown.value ? shown.value.exercises.filter((e) => e.done).length : 0)
+const total = computed(() => t.session ? t.countable.length : workout.value ? items.value.length : shown.value?.exercises.filter((e) => !e.replacedBy).length ?? 0)
+const done = computed(() => t.session ? t.doneCount : shown.value ? shown.value.exercises.filter((e) => e.done && !e.replacedBy).length : 0)
 const percent = computed(() => t.session ? t.progress : total.value ? Math.round((done.value / total.value) * 100) : 0)
 const minutes = computed(() => t.session ? Math.round(t.elapsed / 60_000) : workout.value ? estimateMinutes(workout.value, data.exById, data.settings.restSeconds) : shown.value?.durationMin ?? 0)
 const hero = computed(() => {
@@ -45,6 +47,29 @@ const hero = computed(() => {
 })
 const next = computed(() => data.week.find((d) => d.date > data.today && d.workouts.length))
 const stateText = { done: 'erledigt', planned: 'geplant', open: 'offen', optional: 'optional', rest: 'Regeneration' }
+
+/** Eine Zeile pro Übung: geplant, im laufenden Training oder bereits abgeschlossen. */
+const fromEntry = (e: SessionExercise, finished: boolean) => {
+  const st = statusOf(e, finished)
+  return { key: e.id, exerciseId: e.exerciseId, name: e.name, kind: e.kind, photo: data.photoOf(data.exById.get(e.exerciseId)), done: e.done, entry: finished ? null : e,
+    text: [e.cardio ? `${num(e.cardio.minutes ?? e.cardio.plannedMinutes)} min` : `${e.sets.length} × ${repsLabel(e)}${e.timed ? ' s' : ''}${e.perSide ? ' ' + e.perSide : ''}`, st === 'planned' ? '' : STATUS_LABEL[st]].filter(Boolean).join(' · ') }
+}
+const rows = computed(() => t.session ? t.countable.map((e) => fromEntry(e, false)) : workout.value
+  ? items.value.map(({ i, e, photo }) => ({ key: i.id, exerciseId: e.id, name: e.name, kind: e.kind, photo, done: false, entry: null as SessionExercise | null,
+    text: isCardio(e.kind) ? `${i.minutes} min` : `${i.sets} × ${repsLabel(i)}${e.timed ? ' s' : ''}${e.perSide ? ' ' + e.perSide : ''}` }))
+  : shown.value?.exercises.filter((e) => !e.replacedBy).map((e) => fromEntry(e, true)) ?? [])
+/** Abhaken einer geplanten Übung startet das Training, damit der Haken gespeichert wird. */
+function toggle(r: (typeof rows.value)[number]) {
+  unlockAudio()
+  if (r.entry) return t.toggleExercise(r.entry)
+  if (!workout.value) return
+  t.start(workout.value)
+  const e = t.session?.exercises.find((x) => x.itemId === r.key)
+  if (e) t.toggleExercise(e)
+}
+const complete = ref(false), reopen = ref(false)
+/** Der Haken selbst folgt den Daten, nicht dem Tippen. */
+function toggleUnit(ev: Event) { (ev.target as HTMLInputElement).checked = !!shown.value; if (shown.value) reopen.value = true; else complete.value = true }
 
 function start(w: Workout) { unlockAudio(); t.start(w); void router.push('/training') }
 function choose(w: Workout) { picked.value = { day: data.today, id: w.id }; picker.value = false }
@@ -95,19 +120,26 @@ function choose(w: Workout) { picked.value = { day: data.today, id: w.id }; pick
       </div>
     </section>
 
-    <section v-if="items.length" class="stack">
+    <section v-if="rows.length" class="stack">
       <h2>Übungen heute</h2>
+      <label class="unit" :class="{ on: shown }">
+        <span class="check big"><input type="checkbox" :checked="!!shown" aria-label="Ganze Einheit abgeschlossen" @change="toggleUnit" /><span /></span>
+        <span class="grow"><b>Ganze Einheit {{ shown ? 'abgeschlossen' : 'abschließen' }}</b><br /><span class="small muted">{{ done }} von {{ total }} Übungen erledigt</span></span>
+      </label>
       <div class="list">
-        <router-link v-for="{ i, e, photo } in items" :key="i.id" class="item" :to="`/uebung/${e.id}`">
-          <span class="p"><EquipmentPhoto :photo="photo" alt="" :kind="e.kind" /></span>
-          <span class="grow"><b>{{ e.name }}</b><br /><span class="small muted">{{ isCardio(e.kind) ? `${i.minutes} min` : `${i.sets} × ${repsLabel(i)}${e.timed ? ' s' : ''}${e.perSide ? ' ' + e.perSide : ''}` }}</span></span>
-        </router-link>
+        <div v-for="r in rows" :key="r.key" class="item">
+          <label class="check big"><input type="checkbox" :checked="r.done" :disabled="!!shown" :aria-label="`${r.name} erledigt`" @change="toggle(r)" /><span /></label>
+          <router-link class="tap ln grow" :to="`/uebung/${r.exerciseId}`">
+            <span class="p"><EquipmentPhoto :photo="r.photo" alt="" :kind="r.kind" /></span>
+            <span class="grow"><b>{{ r.name }}</b><br /><span class="small muted">{{ r.text }}</span></span>
+          </router-link>
+        </div>
       </div>
     </section>
-    <section v-else-if="shown" class="stack">
-      <p class="muted">{{ num(shown.volume, 0) }} kg Trainingsvolumen und {{ num(cardioMinutes(shown), 0) }} Minuten Cardio sind gespeichert.</p>
-    </section>
+    <p v-if="shown" class="muted">{{ num(shown.volume, 0) }} kg Trainingsvolumen und {{ num(cardioMinutes(shown), 0) }} Minuten Cardio sind gespeichert.</p>
 
+    <CompleteDialog v-model="complete" :workout="workout ?? null" :date="data.today" />
+    <ConfirmDialog v-model="reopen" title="Einheit wieder öffnen?" text="Das Training läuft dann weiter. Alle eingetragenen Werte bleiben erhalten." action="Wieder öffnen" @confirm="shown && t.reopen(shown)" />
     <v-dialog v-model="picker" aria-label="Anderes Training auswählen">
       <v-card class="pad stack">
         <h2>Anderes Training auswählen</h2>
@@ -142,7 +174,10 @@ function choose(w: Workout) { picked.value = { day: data.today, id: w.id }; pick
 .go { color: #06210f !important; flex: 1 1 220px; }
 .hero .v-btn { white-space: normal; }
 .list { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
-.item { display: flex; gap: 12px; align-items: center; color: inherit; text-decoration: none; padding: 6px 0; }
+.item { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+.ln { display: flex; gap: 12px; align-items: center; color: inherit; text-decoration: none; }
+.unit { display: flex; gap: 8px; align-items: center; padding: 10px 12px 10px 0; border-radius: 16px; background: rgb(var(--v-theme-surface)); cursor: pointer; }
+.unit.on { box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary)); }
 .p { width: 56px; height: 56px; border-radius: 12px; overflow: hidden; flex: none; }
 .opt { padding: 12px 14px; border-radius: 14px; background: rgba(var(--v-theme-on-surface), .07); }
 @media (min-width: 840px) { .in { padding: 32px; max-width: 680px; } .hero h2 { font-size: 3.4rem; } .bg::after { background: linear-gradient(90deg, rgba(8, 16, 11, .95) 30%, rgba(8, 16, 11, .35)); } }
