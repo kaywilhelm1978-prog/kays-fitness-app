@@ -21,19 +21,24 @@ Die Daten hängen an der Adresse: Vor einem Umzug unter *Einstellungen → Daten
 
 ## Rechenregeln
 
-- **Volumen:** Gewicht × Wiederholungen der erledigten Sätze. Übungen „je Arm/Seite“ zählen doppelt.
+- **Volumen:** Gewicht × Wiederholungen der erledigten Sätze. Bei einseitigen Übungen zählen links und rechts einzeln, Haltezeiten gar nicht.
 - **Trainingsdauer:** Unterbrechungen über 30 Minuten zählen nicht mit. Der Wert ist beim Abschluss änderbar.
-- **Steigerungsvorschlag:** erst nach zwei Trainings mit gleichem Gewicht und voller Wiederholungszahl in allen Sätzen, nie bei notierten Beschwerden, nie automatisch.
+- **Steigerungsvorschlag:** erst nach zwei Trainings mit gleichem Gewicht und voller Wiederholungszahl in allen Sätzen, nie bei notierten Beschwerden, unsauberer Technik oder weniger als zwei Wiederholungen Reserve, nie automatisch. Gewichtsschritte und feste Gewichte sind pro Gerät einstellbar.
+- **Status:** Geplant, In Bearbeitung, Abgeschlossen, Übersprungen, Ersetzt, Abgebrochen. Nur Abgeschlossenes zählt als erledigt.
+- **Ersetzen:** Jede Übung behält ihre eigene Historie, Gewichte werden nie übertragen.
+- **Analyse:** Arbeitssätze zählen für die Hauptmuskeln, ohne Mobilität und Cardio. Hinweise auf Ungleichgewichte erscheinen erst ab vier Trainings über zehn Tage.
 - **Historie:** Jedes Training speichert eine eigene Kopie von Übungen und Werten. Planänderungen wirken nicht zurück.
 
 ## Aufbau
 
 | Ordner | Inhalt |
 |---|---|
-| `src/data/seed.ts` | Startvorlage: Geräte, Übungen, Trainingsplan |
-| `src/lib/` | Datenbank mit Migrationen, Berechnungen, Sicherung |
+| `src/data/seed.ts` | Startvorlage: Geräte, Trainingsplan, Einstellungen |
+| `src/data/catalog.ts` | Übungskatalog mit Anleitungen und Alternativen |
+| `src/data/migrate.ts` | Umstellung älterer Datenbanken und Sicherungen |
+| `src/lib/` | Datenbank, Berechnungen, Analyse, Alternativen, Sicherung |
 | `src/stores/` | Daten, laufendes Training, Pausentimer |
 | `src/views/`, `src/components/` | Oberfläche |
 | `tests/`, `e2e/` | Logiktests (`npm test`), Browsertests (`npm run test:e2e`, benötigt Playwright mit Chromium) |
 
-Ändert sich das Datenschema, `DB_VERSION` in `src/lib/db.ts` erhöhen und in `upgrade` einen Schritt ergänzen.
+Ändert sich das Datenschema, `SCHEMA_VERSION` in `src/data/migrate.ts` erhöhen und in `migrate` einen Schritt ergänzen. Derselbe Schritt gilt für Datenbank und Sicherungen. `tests/migration.test.ts` prüft ihn gegen den Stand von Version 1.

@@ -5,7 +5,7 @@ import { Check, Circle, Leaf, Play, Repeat2 } from '@lucide/vue'
 import type { Workout } from '../types'
 import { useData } from '../stores/data'
 import { useTraining } from '../stores/training'
-import { cardioMinutes, estimateMinutes, isCardio, num, repsLabel } from '../lib/calc'
+import { cardioMinutes, estimateMinutes, isCardio, num, regionsOf, repsLabel } from '../lib/calc'
 import { fmtLong, WEEKDAYS, WEEKDAYS_SHORT } from '../lib/dates'
 import { unlockAudio } from '../lib/device'
 import EquipmentPhoto from '../components/EquipmentPhoto.vue'
@@ -27,14 +27,14 @@ const hello = computed(() => {
 })
 const items = computed(() => (workout.value?.items ?? []).flatMap((i) => {
   const e = data.exById.get(i.exerciseId)
-  return e ? [{ i, e, photo: e.equipmentId ? data.eqById.get(e.equipmentId)?.photo : null }] : []
+  return e ? [{ i, e, photo: data.photoOf(e) }] : []
 }))
 const active = computed(() => t.session?.exercises ?? [])
 const shown = computed(() => t.session ? null : workout.value ? null : doneToday.value)
 const title = computed(() => t.session?.title ?? workout.value?.title ?? shown.value?.title ?? 'Regenerationstag')
-const muscles = computed(() => [...new Set(
+const muscles = computed(() => regionsOf(
   t.session ? active.value.flatMap((e) => e.primary) : workout.value ? items.value.flatMap((x) => x.e.primary) : shown.value?.exercises.flatMap((e) => e.primary) ?? [],
-)].filter((m) => m !== 'Ausdauer'))
+))
 const total = computed(() => t.session ? t.countable.length : workout.value ? items.value.length : shown.value?.exercises.length ?? 0)
 const done = computed(() => t.session ? t.doneCount : shown.value ? shown.value.exercises.filter((e) => e.done).length : 0)
 const percent = computed(() => t.session ? t.progress : total.value ? Math.round((done.value / total.value) * 100) : 0)
@@ -98,10 +98,10 @@ function choose(w: Workout) { picked.value = { day: data.today, id: w.id }; pick
     <section v-if="items.length" class="stack">
       <h2>Übungen heute</h2>
       <div class="list">
-        <component :is="e.equipmentId ? 'router-link' : 'div'" v-for="{ i, e, photo } in items" :key="i.id" class="item" :to="`/geraet/${e.equipmentId}`">
+        <router-link v-for="{ i, e, photo } in items" :key="i.id" class="item" :to="`/uebung/${e.id}`">
           <span class="p"><EquipmentPhoto :photo="photo" alt="" :kind="e.kind" /></span>
-          <span class="grow"><b>{{ e.name }}</b><br /><span class="small muted">{{ isCardio(e.kind) ? `${i.minutes} min` : `${i.sets} × ${repsLabel(i)}${e.perSide ? ' ' + e.perSide : ''}` }}</span></span>
-        </component>
+          <span class="grow"><b>{{ e.name }}</b><br /><span class="small muted">{{ isCardio(e.kind) ? `${i.minutes} min` : `${i.sets} × ${repsLabel(i)}${e.timed ? ' s' : ''}${e.perSide ? ' ' + e.perSide : ''}` }}</span></span>
+        </router-link>
       </div>
     </section>
     <section v-else-if="shown" class="stack">

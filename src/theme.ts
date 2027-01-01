@@ -1,4 +1,5 @@
 import { createVuetify } from 'vuetify'
+import { de } from 'vuetify/locale'
 import { h } from 'vue'
 import type { IconSet, IconAliases } from 'vuetify'
 import {
@@ -20,7 +21,7 @@ const lucide: IconSet = { component: (p) => h(p.icon as never) }
 
 export default createVuetify({
   icons: { defaultSet: 'lucide', aliases, sets: { lucide } },
-  locale: { locale: 'de' },
+  locale: { locale: 'de', messages: { de } },
   theme: {
     defaultTheme: 'dark',
     themes: {

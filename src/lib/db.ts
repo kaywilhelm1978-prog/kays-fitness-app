@@ -1,21 +1,36 @@
 import { openDB, type IDBPDatabase } from 'idb'
+import { migrate, SCHEMA_VERSION, type Tables } from '../data/migrate'
 
 export const DB_NAME = 'kays-fitness-app'
-/** Erhöhen und unten einen Migrationsschritt ergänzen, sobald sich das Datenschema ändert. */
-export const DB_VERSION = 1
+/** Neues Datenschema: Version in data/migrate.ts erhöhen und dort einen Schritt ergänzen. */
+export const DB_VERSION = SCHEMA_VERSION
 export const STORES = ['equipment', 'exercises', 'plans', 'sessions', 'measurements'] as const
 export type StoreName = (typeof STORES)[number]
 
 let dbp: Promise<IDBPDatabase> | null = null
+export const onBlocked = { notify: () => {} }
 export const db = () => (dbp ??= openDB(DB_NAME, DB_VERSION, {
-  upgrade(d, from) {
+  async upgrade(d, from, _to, tx) {
     if (from < 1) {
       for (const s of STORES) d.createObjectStore(s, { keyPath: 'id' })
       d.createObjectStore('photos') // id → Blob
       d.createObjectStore('meta') // 'settings' → Settings
+      return
+    }
+    // Alles in der Upgrade-Transaktion: Bei einem Fehler bleibt der alte Stand vollständig erhalten.
+    try {
+      const old = Object.fromEntries(await Promise.all(STORES.map(async (s) => [s, await tx.objectStore(s).getAll()]))) as unknown as Tables
+      const next = migrate(old, from)
+      await Promise.all(STORES.flatMap((s) => next[s].map((r) => tx.objectStore(s).put(r))))
+    } catch (e) {
+      try { tx.abort() } catch { /* bereits abgebrochen */ }
+      throw e
     }
   },
-}))
+  blocked: () => onBlocked.notify(),
+  // Ein anderes Fenster bringt eine neuere Version mit: Verbindung freigeben.
+  blocking: (_a, _b, ev) => { (ev.target as IDBDatabase).close(); dbp = null },
+}).catch((e) => { dbp = null; throw e }))
 
 /** Reaktive Vue-Proxys lassen sich nicht direkt in IndexedDB ablegen. */
 export const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v))

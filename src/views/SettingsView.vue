@@ -58,6 +58,7 @@ async function doReset() { await data.reset(); rest.skip(); data.toast = 'App zu
         <h2>Pausentimer</h2>
         <v-switch v-model="s.restAuto" label="Nach jedem Satz automatisch starten" />
         <NumField :model-value="s.restSeconds" label="Standardpause" unit="s" :min="5" :max="600" :step="15" integer required stepper show-label @update:model-value="s.restSeconds = $event!" />
+        <v-switch v-model="s.restPerExercise" label="Empfohlene Pause der Übung nutzen" />
         <div class="chips"><v-btn v-for="n in [30, 60, 90, 120]" :key="n" variant="tonal" :color="s.restSeconds === n ? 'primary' : undefined" :aria-pressed="s.restSeconds === n" @click="s.restSeconds = n">{{ n }} s</v-btn></div>
         <v-switch v-model="s.sound" label="Ton" /><v-switch v-model="s.vibration" label="Vibration" />
         <v-btn variant="text" style="align-self: flex-start" @click="unlockAudio(); signal(s.sound, s.vibration)">Signal testen</v-btn>
@@ -67,7 +68,8 @@ async function doReset() { await data.reset(); rest.skip(); data.toast = 'App zu
         <h2>Gewichte</h2>
         <NumField :model-value="s.weightStep" label="Schrittweite" unit="kg" :min="0.25" :max="20" :step="0.5" required stepper show-label @update:model-value="s.weightStep = $event!" />
         <v-switch v-model="s.suggestions" label="Steigerung vorschlagen" />
-        <p class="small muted">Der Vorschlag erscheint erst, wenn du zweimal nacheinander alle Sätze mit voller Wiederholungszahl geschafft hast. Übernommen wird er nur, wenn du ihn antippst.</p>
+        <p class="small muted">Der Vorschlag erscheint erst, wenn du zweimal nacheinander alle Sätze mit voller Wiederholungszahl geschafft hast. Übernommen wird er nur, wenn du ihn antippst. Bei notierten Beschwerden, unsauberer Technik oder weniger als zwei Wiederholungen Reserve gibt es keinen Vorschlag. Eigene Schritte pro Gerät stellst du beim Gerät ein.</p>
+        <v-switch v-model="s.trackRir" label="Kraftreserve und Technik erfassen" />
       </v-card>
       <v-card class="pad stack">
         <h2>Datensicherung</h2>

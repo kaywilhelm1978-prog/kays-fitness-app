@@ -5,6 +5,8 @@ import { Archive, ArchiveRestore, CalendarSync, Check, Copy, EllipsisVertical, H
 import type { Plan, Workout } from '../types'
 import { useData } from '../stores/data'
 import { estimateMinutes, uid } from '../lib/calc'
+import { limitHint } from '../lib/planning'
+import { plannedSets } from '../lib/analysis'
 import { plain } from '../lib/db'
 import { fmtShort, mondayOf, WEEKDAYS, addDays } from '../lib/dates'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -17,6 +19,8 @@ const days = computed(() => data.week.map((d) => ({
 const loose = computed(() => data.plan.workouts.filter((w) => w.weekday == null && data.effectiveDay(w, monday.value) == null))
 const doneIn = (w: Workout) => data.sessions.find((s) => s.workoutId === w.id && s.date >= monday.value)
 
+const load = computed(() => plannedSets(data.plan, data.exById))
+const most = computed(() => Math.max(1, ...load.value.map((l) => l[1])))
 const edit = (w: Workout) => router.push(`/plan/${w.id}`)
 async function add() {
   const w: Workout = { id: uid(), title: 'Neuer Trainingstag', location: 'studio', optional: false, weekday: null, restSeconds: null, items: [] }
@@ -70,6 +74,7 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
             <button type="button" class="tap grow" :aria-label="`${w.title} bearbeiten`" @click="edit(w)">
               <h3>{{ w.title }}</h3>
               <span class="small muted">{{ w.items.length }} Übungen · ≈ {{ estimateMinutes(w, data.exById, data.settings.restSeconds) }} min</span>
+              <span v-if="limitHint(w, data.exById, data.settings.restSeconds)" class="small" style="display: block; color: rgb(var(--v-theme-warning))">{{ limitHint(w, data.exById, data.settings.restSeconds) }}</span>
               <span class="chips" style="margin-top: 6px">
                 <span v-if="doneIn(w)" class="chip main"><Check :size="13" /> diese Woche erledigt</span>
                 <span v-if="w.location === 'home'" class="chip"><House :size="13" /> Zuhause</span>
@@ -90,6 +95,10 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
       </div>
     </div>
     <v-btn color="primary" variant="tonal" size="large" :prepend-icon="Plus" @click="add">Trainingstag hinzufügen</v-btn>
+
+    <v-card class="pad stack"><h2>Geplante Sätze pro Woche</h2>
+      <div v-for="[r, n] in load" :key="r" class="ld"><span>{{ r }}</span><span class="tr" aria-hidden="true"><i :style="{ width: `${n / most * 100}%` }" /></span><b class="num">{{ n }}</b></div>
+      <p class="small muted">Sortiert nach deinem Schwerpunkt, optionales Heimtraining eingeschlossen.</p></v-card>
 
     <v-dialog v-model="moveOpen" aria-label="Training verschieben">
       <v-card v-if="move" class="pad stack">
@@ -127,6 +136,7 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
 </template>
 
 <style scoped>
+.ld { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr) 28px; gap: 10px; align-items: center; } .ld b { text-align: end; } .tr { display: block; } .tr i { display: block; height: 12px; border-radius: 4px; background: rgb(var(--v-theme-primary)); }
 .dayrow { display: flex; gap: 12px; align-items: flex-start; }
 .dl { width: 92px; flex: none; display: flex; flex-direction: column; padding-top: 12px; overflow-wrap: anywhere; }
 .dl.now b { color: rgb(var(--v-theme-primary)); }

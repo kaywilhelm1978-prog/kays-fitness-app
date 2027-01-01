@@ -3,13 +3,14 @@ import { computed, ref } from 'vue'
 import { ChevronRight, Plus, Trash2 } from '@lucide/vue'
 import type { Measurement } from '../types'
 import { useData } from '../stores/data'
-import { buckets, cardioMinutes, inRange, maxWeight, muscleFrequency, num, personalBests, RANGES, sumBy, uid, wasTrained, type Range } from '../lib/calc'
+import { avgReps, buckets, cardioMinutes, inRange, maxWeight, muscleFrequency, num, personalBests, RANGES, sumBy, uid, wasTrained, type Range } from '../lib/calc'
 import { fmtDate, fmtLong, fmtShort } from '../lib/dates'
 import ChartBox from '../components/ChartBox.vue'
+import AnalysisPanel from '../components/AnalysisPanel.vue'
 import NumField from '../components/NumField.vue'
 
 const data = useData()
-const tab = ref<'statistik' | 'historie' | 'koerper'>('statistik')
+const tab = ref<'statistik' | 'analyse' | 'historie' | 'koerper'>('statistik')
 const range = ref<Range>(30)
 const ss = computed(() => data.sessions.filter((s) => inRange(s.date, range.value, data.today)))
 const first = computed(() => data.sessions[data.sessions.length - 1]?.date ?? null)
@@ -30,6 +31,7 @@ const weighted = computed(() => {
 const chosen = ref<string | null>(null)
 const exId = computed(() => chosen.value ?? weighted.value[0]?.value ?? null)
 const curve = computed(() => [...ss.value].reverse().flatMap((s) => s.exercises.filter((e) => e.exerciseId === exId.value && wasTrained(e)).map((e) => ({ l: fmtShort(s.date), v: maxWeight(e) })).filter((p) => p.v != null)))
+const repsCurve = computed(() => [...ss.value].reverse().flatMap((s) => s.exercises.filter((e) => e.exerciseId === exId.value && wasTrained(e)).map((e) => ({ l: fmtShort(s.date), v: avgReps(e) }))))
 const muscles = computed(() => muscleFrequency(ss.value))
 const bests = computed(() => personalBests(ss.value))
 
@@ -55,7 +57,7 @@ const body = (k: F) => ms.value.filter((m) => m[k] != null)
 <template>
   <div class="page">
     <h1>Fortschritt</h1>
-    <v-tabs v-model="tab" color="primary" grow><v-tab value="statistik">Statistik</v-tab><v-tab value="historie">Historie</v-tab><v-tab value="koerper">Körper</v-tab></v-tabs>
+    <v-tabs v-model="tab" color="primary" grow class="tabs"><v-tab value="statistik">Statistik</v-tab><v-tab value="analyse">Analyse</v-tab><v-tab value="historie">Historie</v-tab><v-tab value="koerper">Körper</v-tab></v-tabs>
     <div class="seg" role="group" aria-label="Zeitraum"><button v-for="r in RANGES" :key="r.value" type="button" :aria-pressed="range === r.value" :aria-label="r.label" @click="range = r.value">{{ r.short }}</button></div>
 
     <template v-if="tab === 'statistik'">
@@ -64,6 +66,7 @@ const body = (k: F) => ms.value.filter((m) => m[k] != null)
         <ChartBox title="Trainingsgewicht pro Übung" type="line" unit="kg" :labels="curve.map((p) => p.l)" :values="curve.map((p) => p.v)" empty="Sobald du Gewichte abhakst, erscheint hier der Verlauf.">
           <v-select v-if="weighted.length" :model-value="exId" :items="weighted" label="Übung" @update:model-value="chosen = $event" />
         </ChartBox>
+        <ChartBox title="Wiederholungen pro Satz" type="line" :labels="repsCurve.map((p) => p.l)" :values="repsCurve.map((p) => p.v)"><p v-if="exId" class="small muted">{{ weighted.find((w) => w.value === exId)?.title }}, Durchschnitt je Training</p></ChartBox>
         <ChartBox title="Körpergewicht" type="line" unit="kg" :labels="body('weight').map((m) => fmtShort(m.date))" :values="body('weight').map((m) => m.weight)" empty="Trage dein Gewicht im Reiter „Körper“ ein." />
         <ChartBox :title="`Trainingsvolumen ${per}`" type="bar" unit="kg" :labels="labels" :values="sumBy(bs, ss, (s) => s.volume)" />
         <ChartBox :title="`Trainingseinheiten ${per}`" type="bar" integer :labels="labels" :values="sumBy(bs, ss, () => 1)" />
@@ -80,6 +83,8 @@ const body = (k: F) => ms.value.filter((m) => m[k] != null)
         </v-card>
       </div>
     </template>
+
+    <AnalysisPanel v-else-if="tab === 'analyse'" :sessions="ss" :range="range" />
 
     <template v-else-if="tab === 'historie'">
       <v-switch v-model="showArchived" label="Archivierte Trainings zeigen" />
@@ -110,6 +115,7 @@ const body = (k: F) => ms.value.filter((m) => m[k] != null)
 </template>
 
 <style scoped>
+.tabs :deep(.v-tab) { min-width: 0; padding: 0 8px; }
 .seg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: rgb(var(--v-theme-surface)); border-radius: 14px; padding: 4px; }
 .seg button { min-height: 44px; border: 0; background: none; color: inherit; border-radius: 11px; font: 700 1.1rem var(--num); cursor: pointer; }
 .seg button[aria-pressed=true] { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }

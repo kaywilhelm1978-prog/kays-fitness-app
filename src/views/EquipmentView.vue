@@ -2,15 +2,15 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Archive, ArchiveRestore, ArrowLeft, Camera, ImageOff, Pencil, Plus, X } from '@lucide/vue'
-import type { Exercise } from '../types'
 import { MUSCLES } from '../types'
 import { useData } from '../stores/data'
-import { maxWeight, num, wasTrained } from '../lib/calc'
+import { maxWeight, num, parseNum, sidesOf, wasTrained } from '../lib/calc'
 import { fmtDate } from '../lib/dates'
 import { shrinkPhoto } from '../lib/device'
 import EquipmentPhoto from '../components/EquipmentPhoto.vue'
 import ExerciseDialog from '../components/ExerciseDialog.vue'
 import ChartBox from '../components/ChartBox.vue'
+import NumField from '../components/NumField.vue'
 
 const props = defineProps<{ id: string }>()
 const data = useData(), route = useRoute(), router = useRouter()
@@ -22,7 +22,10 @@ const history = computed(() => data.sessions.flatMap((s) => s.exercises.filter((
 const lastWeight = computed(() => { for (const h of history.value) { const w = maxWeight(h.x); if (w != null) return { w, ...h } } return null })
 const curve = computed(() => history.value.slice(0, 30).reverse().map(({ s, x }) => ({ l: fmtDate(s.date).slice(0, 6), v: maxWeight(x) })).filter((p) => p.v != null))
 const limit = ref(8)
-const dialog = ref(false), current = ref<Exercise | null>(null)
+const dialog = ref(false)
+const weights = ref('')
+watch(edit, (v) => { if (v) weights.value = e.value?.weights.map((w) => num(w)).join('; ') ?? '' }, { immediate: true })
+function saveWeights() { if (e.value) e.value.weights = weights.value.split(/[;\s]+/).map(parseNum).filter((w): w is number => !!w) }
 const file = ref<HTMLInputElement>(), busy = ref(false)
 async function upload(ev: Event) {
   const i = ev.target as HTMLInputElement, f = i.files?.[0]
@@ -35,7 +38,7 @@ async function upload(ev: Event) {
 }
 const line = (x: (typeof history.value)[number]['x']) => x.cardio
   ? `${num(x.cardio.minutes)} min${x.cardio.distance ? `, ${num(x.cardio.distance)} km` : ''}`
-  : x.sets.filter((s) => s.done).map((s) => `${s.weight != null ? `${num(s.weight)} kg × ` : ''}${num(s.reps)}`).join(', ')
+  : x.sets.filter((s) => s.done).flatMap(sidesOf).map((s) => `${s.weight != null ? `${num(s.weight)} kg × ` : ''}${num(s.reps)}`).join(', ')
 </script>
 
 <template>
@@ -54,6 +57,8 @@ const line = (x: (typeof history.value)[number]['x']) => x.cardio
         <v-card v-if="edit" class="pad stack" style="gap: 16px">
           <v-text-field v-model="e.name" label="Gerätename" /><v-text-field v-model="e.manufacturer" label="Hersteller" />
           <v-select v-model="e.primary" :items="[...MUSCLES]" label="Primäre Muskelgruppen" multiple chips /><v-select v-model="e.secondary" :items="[...MUSCLES]" label="Sekundäre Muskelgruppen" multiple chips />
+          <NumField v-model="e.step" label="Gewichtsschritt" unit="kg" :min="0.25" :max="50" show-label :placeholder="num(data.settings.weightStep)" />
+          <v-text-field v-model="weights" label="Feste Gewichte in kg, mit Semikolon getrennt" hint="Zum Beispiel 12 für eine Kettlebell. Leer lassen, wenn das Gerät frei einstellbar ist." persistent-hint @blur="saveWeights" />
           <v-btn variant="tonal" :prepend-icon="e.archived ? ArchiveRestore : Archive" @click="e.archived = !e.archived">{{ e.archived ? 'Wiederherstellen' : 'Gerät archivieren' }}</v-btn>
         </v-card>
         <div v-else class="chips"><span v-for="m in e.primary" :key="m" class="chip main">{{ m }}</span><span v-for="m in e.secondary" :key="m" class="chip">{{ m }}</span><span v-if="e.archived" class="chip">archiviert</span></div>
@@ -72,8 +77,8 @@ const line = (x: (typeof history.value)[number]['x']) => x.cardio
         </v-card>
         <v-card class="pad stack" style="gap: 4px">
           <h2>Mögliche Übungen</h2>
-          <button v-for="x in exercises" :key="x.id" type="button" class="tap li" @click="current = x; dialog = true"><b>{{ x.name }}</b><br /><span class="small muted">{{ x.hint || x.primary.join(', ') }}</span></button>
-          <v-btn variant="text" :prepend-icon="Plus" style="align-self: flex-start" @click="current = null; dialog = true">Übung anlegen</v-btn>
+          <router-link v-for="x in exercises" :key="x.id" class="tap li" :to="`/uebung/${x.id}`"><b>{{ x.name }}</b><br /><span class="small muted">{{ x.hint || x.primary.join(', ') }}</span></router-link>
+          <v-btn variant="text" :prepend-icon="Plus" style="align-self: flex-start" @click="dialog = true">Übung anlegen</v-btn>
         </v-card>
       </div>
     </div>
@@ -84,7 +89,7 @@ const line = (x: (typeof history.value)[number]['x']) => x.cardio
       <router-link v-for="h in history.slice(0, limit)" :key="h.x.id" class="tap li" :to="`/historie/${h.s.id}`"><b>{{ fmtDate(h.s.date) }}</b> · {{ h.x.name }}<br /><span class="muted">{{ line(h.x) }}</span></router-link>
       <v-btn v-if="history.length > limit" variant="text" @click="limit += 20">Mehr anzeigen</v-btn>
     </v-card>
-    <ExerciseDialog v-model="dialog" :exercise="current" :equipment-id="e.id" />
+    <ExerciseDialog v-model="dialog" :exercise="null" :equipment-id="e.id" />
   </div>
   <div v-else class="page"><h1>Gerät nicht gefunden</h1><v-btn to="/uebungen" color="primary" style="align-self: flex-start">Zum Katalog</v-btn></div>
 </template>

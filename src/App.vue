@@ -15,7 +15,7 @@ const route = useRoute(), theme = useTheme()
 const nav = [
   { to: '/', label: 'Heute', icon: House, match: /^\/(training)?$/ },
   { to: '/plan', label: 'Trainingsplan', short: 'Plan', icon: CalendarDays, match: /^\/plan/ },
-  { to: '/uebungen', label: 'Übungen', icon: Dumbbell, match: /^\/(uebungen|geraet)/ },
+  { to: '/uebungen', label: 'Übungen', icon: Dumbbell, match: /^\/(uebung|geraet)/ },
   { to: '/fortschritt', label: 'Fortschritt', icon: ChartLine, match: /^\/(fortschritt|historie)/ },
   { to: '/einstellungen', label: 'Einstellungen', short: 'Mehr', icon: Cog, match: /^\/einstellungen/ },
 ]

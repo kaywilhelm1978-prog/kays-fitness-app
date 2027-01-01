@@ -1,4 +1,4 @@
-import type { Exercise, PlanItem, Session, SessionExercise, SetEntry, Workout, CardioEntry, Muscle } from '../types'
+import type { Exercise, PlanItem, Session, SessionExercise, SetEntry, Workout, CardioEntry, Equipment, Muscle, SideEntry } from '../types'
 import { addDays, daysBetween, fmtMonth, fmtShort, mondayOf } from './dates'
 
 export const isCardio = (k: string) => k === 'crosstrainer' || k === 'treadmill'
@@ -22,16 +22,47 @@ export const clock = (ms: number) => {
 export const repsLabel = (i: { repsMin: number; repsMax: number }) =>
   i.repsMin === i.repsMax ? `${i.repsMax}` : `${i.repsMin}–${i.repsMax}`
 
-export const exerciseVolume = (e: Pick<SessionExercise, 'sets' | 'perSide'>) =>
-  e.sets.reduce((a, s) => a + (s.done ? (s.weight ?? 0) * (s.reps ?? 0) : 0), 0) * (e.perSide ? 2 : 1)
+export const sidesOf = (s: SetEntry): SideEntry[] => (s.right ? [s, s.right] : [s])
+const sum = (l: number[]) => l.reduce((a, b) => a + b, 0)
+/** Gewicht × Wiederholungen der erledigten Sätze, links und rechts getrennt gezählt. */
+export const exerciseVolume = (e: Pick<SessionExercise, 'sets'> & { timed?: boolean }) =>
+  e.timed ? 0 : sum(e.sets.filter((s) => s.done).flatMap(sidesOf).map((v) => (v.weight ?? 0) * (v.reps ?? 0)))
 export const sessionVolume = (s: Pick<Session, 'exercises'>) => s.exercises.reduce((a, e) => a + exerciseVolume(e), 0)
 
 /** Tatsächlich trainiert: mindestens ein erledigter Satz bzw. erledigtes Cardio. */
 export const wasTrained = (e: SessionExercise) => (e.cardio ? e.done : e.sets.some((s) => s.done))
 export const maxWeight = (e: SessionExercise) => {
-  const w = e.sets.filter((s) => s.done && s.weight != null).map((s) => s.weight!)
+  const w = e.sets.filter((s) => s.done).flatMap(sidesOf).map((v) => v.weight).filter((v) => v != null)
   return w.length ? Math.max(...w) : null
 }
+/** Durchschnittliche Wiederholungen (oder Sekunden) je erledigtem Satz und Seite. */
+export const avgReps = (e: SessionExercise) => {
+  const r = e.sets.filter((s) => s.done).flatMap(sidesOf).map((v) => v.reps).filter((v) => v != null)
+  return r.length ? sum(r) / r.length : null
+}
+
+export type Status = 'planned' | 'active' | 'done' | 'skipped' | 'replaced' | 'aborted'
+export const STATUS_LABEL: Record<Status, string> = {
+  planned: 'Geplant', active: 'In Bearbeitung', done: 'Abgeschlossen', skipped: 'Übersprungen', replaced: 'Ersetzt', aborted: 'Abgebrochen',
+}
+/** In einem beendeten Training gilt Angefangenes als abgebrochen und Unberührtes als übersprungen. */
+export function statusOf(e: SessionExercise, finished = false): Status {
+  if (e.replacedBy) return 'replaced'
+  if (e.done) return 'done'
+  const begun = e.sets.some((s) => s.done) || !!e.cardio && (e.cardio.elapsedMs > 0 || e.cardio.runningSince != null)
+  if (e.skipped || finished) return begun ? 'aborted' : 'skipped'
+  return begun ? 'active' : 'planned'
+}
+
+/** Bereich für Übersichten, in denen 17 Einzelmuskeln zu kleinteilig wären. */
+export const REGION: Record<Muscle, string> = {
+  'Bizeps': 'Bizeps', 'Trizeps': 'Trizeps', 'Unterarme': 'Unterarme', 'Vordere Schulter': 'Schultern', 'Seitliche Schulter': 'Schultern', 'Hintere Schulter': 'Schultern',
+  'Brust': 'Brust', 'Trapezmuskel': 'Rücken', 'Latissimus': 'Rücken', 'Oberer Rücken': 'Rücken', 'Unterer Rücken': 'Rücken', 'Bauch': 'Bauch und Rumpf',
+  'Seitliche Bauchmuskulatur': 'Bauch und Rumpf', 'Gesäß': 'Beine und Gesäß', 'Vordere Oberschenkel': 'Beine und Gesäß', 'Hintere Oberschenkel': 'Beine und Gesäß', 'Waden': 'Beine und Gesäß', 'Ausdauer': 'Ausdauer',
+}
+/** In der Reihenfolge des Trainingsschwerpunkts. */
+export const REGIONS = ['Bizeps', 'Trizeps', 'Schultern', 'Brust', 'Rücken', 'Bauch und Rumpf', 'Beine und Gesäß']
+export const regionsOf = (m: Muscle[]) => [...new Set(m.map((x) => REGION[x]))].filter((r) => r !== 'Ausdauer')
 export const cardioMinutes = (s: Session) =>
   s.exercises.reduce((a, e) => a + (e.cardio && e.done ? e.cardio.minutes ?? 0 : 0), 0)
 
@@ -58,11 +89,12 @@ export function lastPerformance(sessions: Session[], exerciseId: string) {
   return null
 }
 
-export function buildSets(item: PlanItem, last: SessionExercise | null): SetEntry[] {
+export function buildSets(item: PlanItem, last: SessionExercise | null, perSide = false, ownWeight: number | null = null): SetEntry[] {
   const prev = last?.sets.filter((s) => s.done) ?? []
   return Array.from({ length: item.sets }, (_, i) => {
     const p = prev[i] ?? prev[prev.length - 1]
-    return { weight: p ? p.weight : item.startWeight, reps: p?.reps ?? item.repsMax, done: false }
+    const base = { weight: p ? p.weight : item.startWeight ?? ownWeight, reps: p?.reps ?? item.repsMax }
+    return { ...base, done: false, right: perSide ? (p?.right ? { ...p.right } : { ...base }) : null }
   })
 }
 
@@ -75,25 +107,32 @@ export function buildCardio(item: PlanItem, last: SessionExercise | null): Cardi
   }
 }
 
+/** Nächstkleiner Schritt am Gerät; bei festen Gewichten nur, was wirklich vorhanden ist. */
+export function nextWeight(w: number, eq: Equipment | undefined, standard: number): number | null {
+  if (eq?.weights.length) return [...eq.weights].sort((a, b) => a - b).find((x) => x > w) ?? null
+  return Math.round((w + (eq?.step || standard)) * 100) / 100
+}
+
 /**
- * Vorschlag nur, wenn die Übung in den letzten beiden Trainings mit gleichem Gewicht in allen
- * Sätzen die obere Wiederholungszahl erreicht hat und keine Beschwerden notiert waren.
+ * Double Progression: Vorschlag nur, wenn die Übung in den letzten beiden Trainings mit gleichem Gewicht in
+ * allen Sätzen (und auf beiden Seiten) die obere Wiederholungszahl erreicht hat. Notierte Beschwerden,
+ * unsaubere Technik oder weniger als zwei Wiederholungen Reserve verhindern ihn.
  */
-export function suggestWeight(sessions: Session[], exerciseId: string, repsMax: number, sets: number, step: number) {
+export function suggestWeight(sessions: Session[], exerciseId: string, repsMax: number, sets: number, next: (w: number) => number | null) {
   const runs: SessionExercise[] = []
   for (const s of sessions) {
-    const e = s.exercises.find((x) => x.exerciseId === exerciseId)
+    const e = s.exercises.find((x) => x.exerciseId === exerciseId && (wasTrained(x) || x.complaint.trim()))
     if (!e) continue
-    if (e.complaint.trim()) return null
-    if (wasTrained(e)) runs.push(e)
+    if (e.complaint.trim() || e.technique === 'shaky' || (e.rir != null && e.rir < 2)) return null
+    runs.push(e)
     if (runs.length === 2) break
   }
   if (runs.length < 2) return null
   const weight = runs[0].sets[0]?.weight
   if (!weight) return null
   const ok = runs.every((e) => e.sets.length >= sets &&
-    e.sets.every((s) => s.done && s.weight === weight && (s.reps ?? 0) >= repsMax))
-  return ok ? weight + step : null
+    e.sets.every((s) => s.done && sidesOf(s).every((v) => v.weight === weight && (v.reps ?? 0) >= repsMax)))
+  return ok ? next(weight) : null
 }
 
 // ---------- Auswertung ----------
@@ -139,8 +178,8 @@ export function muscleFrequency(ss: Session[]) {
 export interface Best { exerciseId: string; name: string; weight: number; reps: number; date: string }
 export function personalBests(ss: Session[]): Best[] {
   const m = new Map<string, Best>()
-  for (const s of [...ss].sort((a, b) => -byNewest(a, b))) for (const e of s.exercises) for (const x of e.sets) {
-    if (!x.done || !x.weight || !x.reps) continue
+  for (const s of [...ss].sort((a, b) => -byNewest(a, b))) for (const e of s.exercises) for (const x of e.sets.filter((y) => y.done).flatMap(sidesOf)) {
+    if (!x.weight || !x.reps || e.timed) continue
     const b = m.get(e.exerciseId)
     if (!b || x.weight > b.weight || (x.weight === b.weight && x.reps > b.reps))
       m.set(e.exerciseId, { exerciseId: e.exerciseId, name: e.name, weight: x.weight, reps: x.reps, date: s.date })

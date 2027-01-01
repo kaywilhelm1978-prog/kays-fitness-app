@@ -4,7 +4,7 @@ import type { Equipment, Exercise, Measurement, Plan, Session, Settings, Workout
 import * as idb from '../lib/db'
 import { defaultSettings, seedEquipment, seedExercises, seedPlan } from '../data/seed'
 import { addDays, isoDate, mondayOf } from '../lib/dates'
-import { byNewest, uid } from '../lib/calc'
+import { byNewest, nextWeight, uid, wasTrained } from '../lib/calc'
 
 export interface DayStatus {
   date: string
@@ -38,6 +38,7 @@ export const useData = defineStore('data', () => {
 
   async function load() {
     ready.value = false
+    idb.onBlocked.notify = () => { error.value = 'Die App ist noch in einem anderen Fenster geöffnet. Schließe es, damit deine Daten aktualisiert werden können.' }
     try {
       const saved = await idb.getMeta<Settings>('settings')
       if (!saved) {
@@ -60,10 +61,11 @@ export const useData = defineStore('data', () => {
       // Wochenverschiebungen vergangener Wochen werden nicht mehr gebraucht.
       for (const k of Object.keys(settings.moves)) if (k.slice(0, 10) < mondayOf(today.value)) delete settings.moves[k]
       ready.value = true
+      if (error.value.startsWith('Die App ist noch')) error.value = ''
       void navigator.storage?.persist?.().catch(() => false)
     } catch (e) {
       console.error(e)
-      error.value = 'Der lokale Speicher ist nicht verfügbar. Im privaten Modus oder bei blockierten Websitedaten kann die App nichts speichern.'
+      error.value = 'Deine Daten konnten nicht geladen werden. Es wurde nichts verändert. Starte die App neu. Im privaten Modus oder bei blockierten Websitedaten kann die App nichts speichern.'
     }
   }
 
@@ -86,7 +88,7 @@ export const useData = defineStore('data', () => {
   }
   const week = computed<DayStatus[]>(() => {
     const monday = mondayOf(today.value)
-    const inWeek = sessions.value.filter((s) => s.date >= monday && s.date <= addDays(monday, 6))
+    const inWeek = sessions.value.filter((s) => s.date >= monday && s.date <= addDays(monday, 6) && s.exercises.some(wasTrained))
     return Array.from({ length: 7 }, (_, i) => {
       const date = addDays(monday, i)
       const done = inWeek.filter((s) => s.date === date)
@@ -116,13 +118,20 @@ export const useData = defineStore('data', () => {
     await guard(idb.remove(s, id))
   }
 
-  async function setPhoto(e: Equipment, blob: Blob | null) {
-    const old = e.photo
-    if (blob) { const id = uid(); await idb.putPhoto(id, blob); e.photo = `db:${id}` }
-    else e.photo = null
-    await save('equipment', e)
+  const photoOf = (e: Exercise | undefined) => e?.image ?? (e?.equipmentId ? eqById.value.get(e.equipmentId)?.photo : null) ?? null
+  const equipmentName = (id: string | null) => { const q = id ? eqById.value.get(id) : undefined; return q ? [q.manufacturer, q.name].filter(Boolean).join(' ') : '' }
+  /** Nächster Gewichtsschritt am Gerät der Übung, null wenn es keinen gibt. */
+  const stepUp = (equipmentId: string | null) => (w: number) => nextWeight(w, equipmentId ? eqById.value.get(equipmentId) : undefined, settings.weightStep)
+
+  /** Tauscht ein Foto aus und löscht danach das nicht mehr gebrauchte. */
+  async function swapPhoto(old: string | null, blob: Blob | null, apply: (v: string | null) => Promise<unknown>) {
+    let next: string | null = null
+    if (blob) { const id = uid(); await idb.putPhoto(id, blob); next = `db:${id}` }
+    await apply(next)
     if (old?.startsWith('db:')) await guard(idb.deletePhoto(old.slice(3)))
   }
+  const setPhoto = (e: Equipment, b: Blob | null) => swapPhoto(e.photo, b, (v) => { e.photo = v; return save('equipment', e) })
+  const setImage = (e: Exercise, b: Blob | null) => swapPhoto(e.image, b, (v) => { e.image = v; return save('exercises', e) })
 
   async function snapshot(): Promise<idb.Snapshot> {
     return {
@@ -146,6 +155,6 @@ export const useData = defineStore('data', () => {
 
   return {
     ready, error, toast, settings, equipment, exercises, plans, sessions, active, measurements, today, refreshDay, load, save,
-    exById, eqById, plan, week, effectiveDay, moveThisWeek, upsert, removeRow, setPhoto, snapshot, restore, reset,
+    exById, eqById, plan, week, effectiveDay, moveThisWeek, upsert, removeRow, setPhoto, setImage, photoOf, equipmentName, stepUp, snapshot, restore, reset,
   }
 })

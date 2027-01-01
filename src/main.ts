@@ -21,6 +21,7 @@ const router = createRouter({
     { path: '/plan', component: () => import('./views/PlanView.vue'), meta: { title: 'Trainingsplan' } },
     { path: '/plan/:id', component: () => import('./views/WorkoutView.vue'), props: true, meta: { title: 'Trainingstag' } },
     { path: '/uebungen', component: () => import('./views/CatalogView.vue'), meta: { title: 'Übungen' } },
+    { path: '/uebung/:id', component: () => import('./views/ExerciseView.vue'), props: true, meta: { title: 'Übung' } },
     { path: '/geraet/:id', component: () => import('./views/EquipmentView.vue'), props: true, meta: { title: 'Gerät' } },
     { path: '/fortschritt', component: () => import('./views/ProgressView.vue'), meta: { title: 'Fortschritt' } },
     { path: '/historie/:id', component: () => import('./views/SessionView.vue'), props: true, meta: { title: 'Training' } },

@@ -1,8 +1,12 @@
 export const MUSCLES = [
-  'Brust', 'Rücken', 'Unterer Rücken', 'Schultern', 'Bizeps', 'Trizeps',
-  'Unterarme', 'Bauch', 'Beine', 'Gesäß', 'Ausdauer',
+  'Brust', 'Bizeps', 'Trizeps', 'Unterarme', 'Vordere Schulter', 'Seitliche Schulter', 'Hintere Schulter',
+  'Trapezmuskel', 'Latissimus', 'Oberer Rücken', 'Unterer Rücken', 'Bauch', 'Seitliche Bauchmuskulatur',
+  'Gesäß', 'Vordere Oberschenkel', 'Hintere Oberschenkel', 'Waden', 'Ausdauer',
 ] as const
 export type Muscle = (typeof MUSCLES)[number]
+export type Place = 'studio' | 'home' | 'both'
+export type Mechanic = 'compound' | 'isolation' | 'none'
+export type Pattern = 'push' | 'pull' | 'legs' | 'core' | 'mobility' | 'cardio'
 export type Location = 'studio' | 'home'
 export type ExerciseKind = 'strength' | 'bodyweight' | 'crosstrainer' | 'treadmill'
 
@@ -15,6 +19,10 @@ export interface Equipment {
   primary: Muscle[]
   secondary: Muscle[]
   settings: { label: string; value: string }[]
+  /** eigene Gewichtsschritte in kg, null = Standard aus den Einstellungen */
+  step: number | null
+  /** feste verfügbare Gewichte (z. B. eine Kettlebell); leer = frei einstellbar */
+  weights: number[]
   notes: string
   archived: boolean
 }
@@ -28,8 +36,37 @@ export interface Exercise {
   secondary: Muscle[]
   /** '' = normal, sonst z. B. 'je Arm' – das Volumen zählt dann beide Seiten */
   perSide: string
+  /** Kurzhinweis in der Checkliste */
   hint: string
   archived: boolean
+  nameEn: string
+  accessory: string
+  place: Place
+  /** 1 = leicht, 2 = mittel, 3 = anspruchsvoll */
+  level: number
+  mechanic: Mechanic
+  pattern: Pattern
+  /** Haltezeit in Sekunden statt Wiederholungen */
+  timed: boolean
+  recSets: number
+  recRepsMin: number
+  recRepsMax: number
+  recRest: number
+  /** persönliches Gewicht, solange für die Übung noch nichts protokolliert ist */
+  weight: number | null
+  description: string
+  steps: string[]
+  mistakes: string[]
+  breathing: string
+  safety: string
+  /** eigenes Übungsbild 'db:<id>'; sonst gilt das Gerätefoto */
+  image: string | null
+  /** vom Nutzer eingetragener Link */
+  video: string
+  notes: string
+  favorite: boolean
+  /** bevorzugte Alternativen; weitere ergeben sich aus den Muskelgruppen */
+  alternatives: string[]
 }
 
 export interface PlanItem {
@@ -65,7 +102,9 @@ export interface Plan {
   workouts: Workout[]
 }
 
-export interface SetEntry { weight: number | null; reps: number | null; done: boolean }
+export interface SideEntry { weight: number | null; reps: number | null }
+/** Bei einseitigen Übungen gelten weight/reps für links, `right` für rechts. */
+export interface SetEntry extends SideEntry { done: boolean; right: SideEntry | null }
 
 export interface CardioEntry {
   plannedMinutes: number
@@ -99,6 +138,15 @@ export interface SessionExercise {
   skipped: boolean
   note: string
   complaint: string
+  pattern: Pattern
+  timed: boolean
+  /** Position im Plan, aus der die Übung stammt */
+  itemId: string | null
+  /** id des Eintrags, der diese Übung im Training ersetzt */
+  replacedBy: string | null
+  /** Kraftreserve: geschätzte weitere Wiederholungen nach dem letzten Satz */
+  rir: number | null
+  technique: 'clean' | 'shaky' | null
 }
 
 export interface Session {
@@ -138,6 +186,8 @@ export interface Settings {
   activePlanId: string
   restSeconds: number
   restAuto: boolean
+  /** empfohlene Pause der Übung statt der Standardpause */
+  restPerExercise: boolean
   sound: boolean
   vibration: boolean
   keepAwake: boolean
@@ -145,6 +195,8 @@ export interface Settings {
   suggestions: boolean
   trackKcal: boolean
   trackBody: boolean
+  trackRir: boolean
+  catalogView: 'list' | 'cards'
   /** Verschiebungen nur für eine Woche: 'Montagsdatum|workoutId' → Wochentag */
   moves: Record<string, number>
   lastBackup: string | null

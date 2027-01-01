@@ -2,11 +2,13 @@ import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import type { CardioEntry, PlanItem, Session, SessionExercise, Workout } from '../types'
 import * as idb from '../lib/db'
-import { buildCardio, buildSets, byNewest, isCardio, lastPerformance, sessionVolume, uid } from '../lib/calc'
+import { buildCardio, buildSets, byNewest, isCardio, lastPerformance, sessionVolume, statusOf, uid } from '../lib/calc'
 import { useData } from './data'
 import { useRest } from './rest'
 import { isoDate } from '../lib/dates'
 import { signal } from '../lib/device'
+import { HOME_MAX } from '../lib/planning'
+
 
 /** Längere Lücken zählen nicht als Trainingszeit (App geschlossen, Training später fortgesetzt). */
 const MAX_GAP = 30 * 60_000
@@ -23,8 +25,11 @@ export const useTraining = defineStore('training', () => {
     return g <= MAX_GAP || anyCardioRunning(s) ? g : 0
   }
   const elapsed = computed(() => (session.value ? session.value.activeMs + gap(session.value, rest.now) : 0))
-  const countable = computed(() => session.value?.exercises.filter((e) => !e.skipped) ?? [])
+  // Ersetzte Übungen zählen nicht doppelt; übersprungene bleiben in der Gesamtzahl, gelten aber nie als erledigt.
+  const countable = computed(() => session.value?.exercises.filter((e) => !e.replacedBy) ?? [])
   const doneCount = computed(() => countable.value.filter((e) => e.done).length)
+  const openCount = computed(() => countable.value.filter((e) => !e.done && !e.skipped).length)
+  const skippedCount = computed(() => countable.value.filter((e) => e.skipped).length)
   const progress = computed(() => {
     const s = session.value
     if (!s) return 0
@@ -55,8 +60,9 @@ export const useTraining = defineStore('training', () => {
       id: uid(), exerciseId: e.id, name: e.name, kind: e.kind, equipmentId: e.equipmentId,
       equipmentName: eq ? [eq.manufacturer, eq.name].filter(Boolean).join(' ') : '',
       primary: [...e.primary], secondary: [...e.secondary], perSide: e.perSide, repsMin: item.repsMin, repsMax: item.repsMax,
-      sets: cardio ? [] : buildSets(item, last), cardio: cardio ? buildCardio(item, last) : null,
+      sets: cardio ? [] : buildSets(item, last, !!e.perSide, e.weight), cardio: cardio ? buildCardio(item, last) : null,
       done: false, skipped: false, note: '', complaint: '',
+      pattern: e.pattern, timed: e.timed, itemId: item.id || null, replacedBy: null, rir: null, technique: null,
     }
   }
 
@@ -70,15 +76,40 @@ export const useTraining = defineStore('training', () => {
       exercises: (w?.items ?? []).map(snapshotItem).filter((x) => x != null), notes: '', archived: false,
     }
   }
-  function addExercise(exerciseId: string) {
+  /** Im Heimtraining sind höchstens drei Übungen vorgesehen. */
+  const full = computed(() => session.value?.location === 'home' && countable.value.filter((e) => !e.skipped).length >= HOME_MAX)
+  function adHoc(exerciseId: string, sets?: number, itemId = '') {
     const e = data.exById.get(exerciseId)
-    if (!e || !session.value) return
-    const last = lastPerformance(data.sessions, exerciseId)?.entry
-    const s = snapshotItem({
-      id: '', exerciseId, sets: last?.sets.length || 3, repsMin: last?.repsMin ?? 12, repsMax: last?.repsMax ?? 12, startWeight: null,
-      minutes: last?.cardio?.plannedMinutes ?? (e.kind === 'crosstrainer' ? 10 : 20), speed: null, incline: null, resistance: null,
+    if (!e) return null
+    return snapshotItem({
+      id: itemId, exerciseId, sets: sets || e.recSets || 3, repsMin: e.recRepsMin || 12, repsMax: e.recRepsMax || 12, startWeight: null,
+      minutes: lastPerformance(data.sessions, exerciseId)?.entry.cardio?.plannedMinutes ?? (e.kind === 'crosstrainer' ? 10 : 20), speed: null, incline: null, resistance: null,
     })
+  }
+  function addExercise(exerciseId: string) {
+    if (!session.value || full.value) return
+    const s = adHoc(exerciseId)
     if (s) { session.value.exercises.push(s); touch() }
+  }
+  /** Ersetzt eine Übung im laufenden Training. Gewichte stammen nur aus der Historie der neuen Übung. */
+  function replace(e: SessionExercise, exerciseId: string) {
+    const list = session.value?.exercises
+    const n = adHoc(exerciseId, e.sets.length, e.itemId ?? '')
+    if (!list || !n) return
+    if (e.cardio) { stopCardio(e.cardio); if (n.cardio) n.cardio.plannedMinutes = e.cardio.plannedMinutes }
+    e.replacedBy = n.id
+    e.skipped = false
+    list.splice(list.indexOf(e) + 1, 0, n)
+    touch()
+  }
+  const replacement = (e: SessionExercise) => session.value?.exercises.find((x) => x.id === e.replacedBy)
+  const canUndoReplace = (e: SessionExercise) => { const r = replacement(e); return !r || statusOf(r) === 'planned' }
+  function undoReplace(e: SessionExercise) {
+    const r = replacement(e)
+    if (!canUndoReplace(e)) return
+    if (r) session.value!.exercises.splice(session.value!.exercises.indexOf(r), 1)
+    e.replacedBy = null
+    touch()
   }
 
   function toggleSet(e: SessionExercise, i: number) {
@@ -88,8 +119,8 @@ export const useTraining = defineStore('training', () => {
     if (s.done) {
       e.skipped = false
       const s0 = session.value!
-      const finished = s0.exercises.every((x) => x.done || x.skipped)
-      if (data.settings.restAuto && !finished) rest.start(s0.restSeconds ?? data.settings.restSeconds)
+      const finished = countable.value.every((x) => x.done || x.skipped)
+      if (data.settings.restAuto && !finished) rest.start(s0.restSeconds ?? ((data.settings.restPerExercise && data.exById.get(e.exerciseId)?.recRest) || data.settings.restSeconds))
     }
     touch()
   }
@@ -103,16 +134,24 @@ export const useTraining = defineStore('training', () => {
     }
     touch()
   }
-  /** Gewicht für alle noch offenen Sätze setzen. */
-  const setWeight = (e: SessionExercise, v: number | null) => { e.sets.forEach((s) => { if (!s.done) s.weight = v }); touch() }
-  function editWeight(e: SessionExercise, i: number, v: number | null) {
-    const old = e.sets[i].weight
-    e.sets.forEach((s, j) => { if (j === i || (j > i && !s.done && s.weight === old)) s.weight = v })
+  /** Gewicht für alle noch offenen Sätze setzen, bei einseitigen Übungen auf beiden Seiten. */
+  const setWeight = (e: SessionExercise, v: number | null) => { e.sets.forEach((s) => { if (!s.done) { s.weight = v; if (s.right) s.right.weight = v } }); touch() }
+  /** Ein geänderter Wert gilt auch für die folgenden offenen Sätze, solange sie noch den alten Wert haben. */
+  function editWeight(e: SessionExercise, i: number, v: number | null, right = false) {
+    const first = right ? e.sets[i].right! : e.sets[i], old = first.weight
+    e.sets.forEach((s, j) => {
+      if (j < i || (j > i && s.done)) return
+      const a = right ? s.right! : s
+      if (a.weight === old) a.weight = v
+      if (!right && s.right && s.right.weight === old) s.right.weight = v
+    })
+    first.weight = v
     touch()
   }
   const addSet = (e: SessionExercise) => {
     const l = e.sets[e.sets.length - 1]
-    e.sets.push({ weight: l?.weight ?? null, reps: l?.reps ?? e.repsMax, done: false }); e.done = false; touch()
+    const base = { weight: l?.weight ?? null, reps: l?.reps ?? e.repsMax }
+    e.sets.push({ ...base, done: false, right: e.perSide ? { ...(l?.right ?? base) } : null }); e.done = false; touch()
   }
   const removeSet = (e: SessionExercise) => { e.sets.pop(); e.done = e.sets.length > 0 && e.sets.every((s) => s.done); touch() }
   function setSkipped(e: SessionExercise, v: boolean) {
@@ -169,7 +208,7 @@ export const useTraining = defineStore('training', () => {
   }
 
   return {
-    session, elapsed, countable, doneCount, progress, cardioMs, start, addExercise, toggleSet, toggleExercise, setWeight, editWeight,
+    session, elapsed, countable, doneCount, openCount, skippedCount, full, progress, replace, canUndoReplace, undoReplace, replacement, cardioMs, start, addExercise, toggleSet, toggleExercise, setWeight, editWeight,
     addSet, removeSet, setSkipped, toggleCardio, resetCardio, tick, finish, discard, touch,
   }
 })

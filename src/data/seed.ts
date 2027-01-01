@@ -1,68 +1,38 @@
-import type { Equipment, Exercise, Muscle, Plan, PlanItem, Settings, Workout, ExerciseKind } from '../types'
+import type { Equipment, Plan, PlanItem, Settings, Workout } from '../types'
+import { catalog, muscles } from './catalog'
 
 const eq = (
   id: string, name: string, manufacturer: string, photo: string | null,
-  primary: Muscle[], secondary: Muscle[], settings: [string, string][] = [['Sitzhöhe', '']],
+  primary: string, secondary: string, settings: [string, string][] = [['Sitzhöhe', '']], weights: number[] = [],
 ): Equipment => ({
-  id, name, manufacturer, photo: photo ? `builtin:${photo}` : null, primary, secondary,
-  settings: settings.map(([label, value]) => ({ label, value })), notes: '', archived: false,
+  id, name, manufacturer, photo: photo ? `builtin:${photo}` : null, primary: muscles(primary), secondary: muscles(secondary),
+  settings: settings.map(([label, value]) => ({ label, value })), step: null, weights, notes: '', archived: false,
 })
 
 export const seedEquipment = (): Equipment[] => [
-  eq('pectoral-fly', 'Pectoral Fly', 'SportsArt', 'pectoral-fly', ['Brust'], ['Schultern']),
-  eq('rear-deltoid', 'Rear Deltoid', 'SportsArt', 'rear-deltoid', ['Schultern'], ['Rücken']),
-  eq('lat-pulldown', 'Nitro Lat Pulldown', 'Nautilus', 'lat-pulldown', ['Rücken'], ['Bizeps', 'Schultern'],
+  eq('pectoral-fly', 'Pectoral Fly', 'SportsArt', 'pectoral-fly', 'br', 'vs'),
+  eq('rear-deltoid', 'Rear Deltoid', 'SportsArt', 'rear-deltoid', 'hs', 'or tz'),
+  eq('lat-pulldown', 'Nitro Lat Pulldown', 'Nautilus', 'lat-pulldown', 'la', 'bi or hs',
     [['Gerätenummer', '8'], ['Sitzhöhe', ''], ['Oberschenkelpolster', '']]),
-  eq('mid-row', 'Nitro Mid Row', 'Nautilus', 'mid-row', ['Rücken'], ['Bizeps', 'Schultern'],
+  eq('mid-row', 'Nitro Mid Row', 'Nautilus', 'mid-row', 'la or', 'bi hs',
     [['Sitzhöhe', ''], ['Brustpolster', '']]),
-  eq('preacher-curl', 'Nitro Preacher Curl', 'Nautilus', 'preacher-curl', ['Bizeps'], ['Unterarme']),
-  eq('overhead-press', 'Nitro Overhead Press', 'Nautilus', 'overhead-press', ['Schultern'], ['Trizeps', 'Rücken']),
-  eq('lower-back', 'Nitro Lower Back', 'Nautilus', 'lower-back', ['Unterer Rücken'], [],
+  eq('preacher-curl', 'Nitro Preacher Curl', 'Nautilus', 'preacher-curl', 'bi', 'ua'),
+  eq('overhead-press', 'Nitro Overhead Press', 'Nautilus', 'overhead-press', 'vs ss', 'tr tz'),
+  eq('lower-back', 'Nitro Lower Back', 'Nautilus', 'lower-back', 'ur', 'ge',
     [['Gerätenummer', '7'], ['Sitzhöhe', ''], ['Fußstütze', '']]),
-  eq('abdominal-crunch', 'Abdominal Crunch', 'Nautilus', 'abdominal-crunch', ['Bauch'], []),
-  eq('chest-press', 'Chest Press', '', 'chest-press', ['Brust'], ['Trizeps', 'Schultern']),
-  eq('t-bar-row', 'T-Bar Row', '', 't-bar-row', ['Rücken'], ['Bizeps', 'Unterer Rücken'], [['Griff', '']]),
-  eq('kabelzugstation', 'Kabelzugstation', 'Precor', 'kabelzugstation', ['Trizeps', 'Bizeps'], ['Rücken', 'Schultern'],
+  eq('abdominal-crunch', 'Abdominal Crunch', 'Nautilus', 'abdominal-crunch', 'ba', ''),
+  eq('chest-press', 'Chest Press', '', 'chest-press', 'br', 'tr vs'),
+  eq('t-bar-row', 'T-Bar Row', '', 't-bar-row', 'la or', 'bi hs', [['Griff', '']]),
+  eq('kabelzugstation', 'Kabelzugstation', 'Precor', 'kabelzugstation', 'tr bi', 'la or hs ss ba',
     [['Rollenhöhe', ''], ['Griff', '']]),
-  eq('dual-pulley', 'Dual Adjustable Pulley', '', null, ['Brust', 'Schultern'], ['Trizeps', 'Bizeps'],
+  eq('dual-pulley', 'Dual Adjustable Pulley', '', null, 'br vs', 'tr bi',
     [['Rollenhöhe', ''], ['Griff', '']]),
-  eq('crosstrainer', 'Crosstrainer', '', null, ['Ausdauer'], ['Beine'], []),
-  eq('laufband', 'Laufband', 'Precor', null, ['Ausdauer'], ['Beine', 'Gesäß'], []),
-  eq('kettlebell', 'Kettlebell 12 kg', '', null, ['Bizeps', 'Rücken'], ['Unterarme', 'Schultern'], [['Gewicht', '12 kg']]),
+  eq('crosstrainer', 'Crosstrainer', '', null, 'au', 'vo ge', []),
+  eq('laufband', 'Laufband', 'Precor', null, 'au', 'wa ge ho', []),
+  eq('kettlebell', 'Kettlebell 12 kg', '', null, 'bi la ge vo', 'ua or ho', [], [12]),
 ]
 
-const ex = (
-  id: string, name: string, equipmentId: string | null, primary: Muscle[], secondary: Muscle[],
-  o: { kind?: ExerciseKind; perSide?: string; hint?: string } = {},
-): Exercise => ({
-  id, name, equipmentId, primary, secondary, kind: o.kind ?? 'strength',
-  perSide: o.perSide ?? '', hint: o.hint ?? '', archived: false,
-})
-
-export const seedExercises = (): Exercise[] => [
-  ex('crosstrainer', 'Crosstrainer', 'crosstrainer', ['Ausdauer'], ['Beine'], { kind: 'crosstrainer', hint: 'Locker einsteigen, gleichmäßig atmen.' }),
-  ex('laufband', 'Laufband bergauf', 'laufband', ['Ausdauer'], ['Beine', 'Gesäß'], { kind: 'treadmill', hint: 'Richtwert: 4–5 km/h bei 6–10 % Steigung.' }),
-  ex('chest-press', 'Chest Press', 'chest-press', ['Brust'], ['Trizeps', 'Schultern'], { hint: 'Schulterblätter am Polster lassen, beim Drücken ausatmen.' }),
-  ex('pectoral-fly', 'Pectoral Fly', 'pectoral-fly', ['Brust'], ['Schultern'], { hint: 'Griffe auf Schulterhöhe, Rücken am Polster.' }),
-  ex('cable-fly', 'Cable Fly', 'dual-pulley', ['Brust'], ['Schultern'], { hint: 'Ellbogen leicht gebeugt halten, langsam zurückführen.' }),
-  ex('trizeps-seil', 'Trizepsdrücken am Seil', 'kabelzugstation', ['Trizeps'], [], { hint: 'Oberarme eng am Körper, nur der Unterarm bewegt sich.' }),
-  ex('trizeps-einarmig', 'Einarmiges Trizepsdrücken', 'kabelzugstation', ['Trizeps'], [], { perSide: 'je Arm', hint: 'Oberarm bleibt ruhig am Körper.' }),
-  ex('abdominal-crunch', 'Abdominal Crunch', 'abdominal-crunch', ['Bauch'], [], { hint: 'Beim Einrollen ausatmen, nicht mit den Armen ziehen.' }),
-  ex('lat-pulldown', 'Lat Pulldown', 'lat-pulldown', ['Rücken'], ['Bizeps', 'Schultern'], { hint: 'Griffe zur Brust ziehen, Schultern bleiben hinten und tief.' }),
-  ex('mid-row', 'Mid Row', 'mid-row', ['Rücken'], ['Bizeps', 'Schultern'], { hint: 'Griffe langsam zum Oberkörper ziehen, kontrolliert zurück.' }),
-  ex('rear-deltoid', 'Rear Deltoid', 'rear-deltoid', ['Schultern'], ['Rücken'], { hint: 'Brust am Polster, Griffe auf Schulterhöhe.' }),
-  ex('preacher-curl', 'Preacher Curl', 'preacher-curl', ['Bizeps'], ['Unterarme'], { hint: 'Oberarme flach auf dem Armpolster lassen.' }),
-  ex('hammer-curl-kabel', 'Hammer Curls am Kabelzug', 'kabelzugstation', ['Bizeps'], ['Unterarme'], { hint: 'Neutraler Griff, Ellbogen bleiben am Körper.' }),
-  ex('lower-back', 'Lower Back', 'lower-back', ['Unterer Rücken'], [], { hint: 'Langsam bewegen, am Ende nicht überstrecken.' }),
-  ex('overhead-press', 'Overhead Press', 'overhead-press', ['Schultern'], ['Trizeps', 'Rücken'], { hint: 'Rücken am Polster, Arme oben nicht ganz durchstrecken.' }),
-  ex('seitheben-kabel', 'Seitheben am Kabelzug', 'kabelzugstation', ['Schultern'], [], { hint: 'Bis Schulterhöhe heben, ohne Schwung.' }),
-  ex('t-bar-row', 'T-Bar Row', 't-bar-row', ['Rücken'], ['Bizeps', 'Unterer Rücken'], { hint: 'Brust bleibt am Polster.' }),
-  ex('kniebeugen', 'Kniebeugen mit Körpergewicht', null, ['Beine', 'Gesäß'], [], { kind: 'bodyweight', hint: 'Fersen am Boden, Knie zeigen in Richtung der Fußspitzen.' }),
-  ex('ausfallschritte', 'Ausfallschritte', null, ['Beine', 'Gesäß'], [], { kind: 'bodyweight', perSide: 'je Bein', hint: 'Oberkörper aufrecht, kontrolliert absenken.' }),
-  ex('kb-hammer-curl', 'Beidhändige Kettlebell Hammer Curls', 'kettlebell', ['Bizeps'], ['Unterarme'], { hint: 'Kettlebell mit beiden Händen am Griff halten.' }),
-  ex('kb-rudern', 'Einarmiges Kettlebell-Rudern', 'kettlebell', ['Rücken'], ['Bizeps'], { perSide: 'je Seite', hint: 'Freie Hand abstützen, Rücken gerade.' }),
-  ex('halo', 'Halo ohne Gewicht', null, ['Schultern'], [], { kind: 'bodyweight', perSide: 'je Richtung', hint: 'Große, ruhige Kreise um den Kopf.' }),
-]
+export const seedExercises = catalog
 
 let n = 0
 const it = (exerciseId: string, sets: number, repsMin: number, repsMax = repsMin, startWeight: number | null = null): PlanItem => ({
@@ -92,14 +62,14 @@ export const seedPlan = (): Plan => {
         it('trizeps-seil', 3, 12), it('kniebeugen', 3, 15), it('ausfallschritte', 3, 10), uphill(),
       ]),
       w('sa', 'Kettlebell zu Hause', 6, [
-        it('kb-hammer-curl', 3, 10, 12, 12), it('kb-rudern', 3, 10, 10, 12), it('halo', 2, 8),
+        it('kb-hammer-curl', 3, 10, 12, 12), it('kb-rudern', 3, 10, 10, 12), it('kb-goblet-squat', 3, 12, 12, 12),
       ], { location: 'home', optional: true, restSeconds: 45 }),
     ],
   }
 }
 
 export const defaultSettings = (): Settings => ({
-  name: 'Kay', theme: 'dark', activePlanId: 'plan-standard', restSeconds: 90, restAuto: true, sound: true,
-  vibration: true, keepAwake: true, weightStep: 2.5, suggestions: true, trackKcal: true, trackBody: true,
+  name: 'Kay', theme: 'dark', activePlanId: 'plan-standard', restSeconds: 90, restAuto: true, restPerExercise: false, sound: true,
+  vibration: true, keepAwake: true, weightStep: 2.5, suggestions: true, trackKcal: true, trackBody: true, trackRir: true, catalogView: 'list',
   moves: {}, lastBackup: null,
 })

@@ -3,9 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Archive, ArchiveRestore, ArrowLeft, Check, Pencil, Trash2, Trophy } from '@lucide/vue'
 import { useData } from '../stores/data'
-import { byNewest, cardioMinutes, exerciseVolume, maxWeight, num, sessionVolume, wasTrained } from '../lib/calc'
+import { byNewest, cardioMinutes, exerciseVolume, maxWeight, num, sessionVolume, sidesOf, STATUS_LABEL, statusOf } from '../lib/calc'
 import { fmtLong } from '../lib/dates'
 import NumField from '../components/NumField.vue'
+import SetRows from '../components/SetRows.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const props = defineProps<{ id: string }>()
@@ -37,25 +38,24 @@ async function remove() { await data.removeRow('sessions', props.id); await rout
       <v-card class="pad"><span class="small muted">Dauer</span><NumField v-if="edit" v-model="s.durationMin" label="Dauer" unit="min" :max="600" integer required /><div v-else class="num tv">{{ s.durationMin }} min</div></v-card>
       <v-card class="pad"><span class="small muted">Volumen</span><div class="num tv">{{ num(s.volume, 0) }} kg</div></v-card>
       <v-card class="pad"><span class="small muted">Cardio</span><div class="num tv">{{ num(cardioMinutes(s), 0) }} min</div></v-card>
-      <v-card class="pad"><span class="small muted">Erledigt</span><div class="num tv">{{ s.exercises.filter((e) => e.done).length }}/{{ s.exercises.length }}</div></v-card>
+      <v-card class="pad"><span class="small muted">Erledigt</span><div class="num tv">{{ s.exercises.filter((e) => e.done && !e.replacedBy).length }}/{{ s.exercises.filter((e) => !e.replacedBy).length }}</div></v-card>
     </div>
     <div class="cols">
       <v-card v-for="e in s.exercises" :key="e.id" class="pad stack" style="gap: 8px">
         <div><h3>{{ e.name }}</h3><span class="small muted">{{ [e.equipmentName, e.primary.join(', ')].filter(Boolean).join(' · ') }}</span></div>
         <span v-if="records.has(e.id)" class="chip main" style="align-self: flex-start"><Trophy :size="14" style="display: inline; vertical-align: -2px" /> Neue Bestleistung</span>
-        <p v-if="e.skipped" class="muted">{{ wasTrained(e) ? 'Vorzeitig beendet' : 'Übersprungen' }}</p>
-        <p v-else-if="!wasTrained(e)" class="muted">Nicht gemacht</p>
+        <p v-if="!e.done || e.replacedBy" class="muted">{{ STATUS_LABEL[statusOf(e, true)] }}<template v-if="e.replacedBy"> durch {{ s.exercises.find((x) => x.id === e.replacedBy)?.name ?? 'eine andere Übung' }}</template></p>
         <template v-if="e.cardio && e.done">
           <div v-if="edit" class="ed"><NumField v-model="e.cardio.minutes" label="Dauer" unit="min" show-label /><NumField v-if="e.kind === 'treadmill'" v-model="e.cardio.speed" label="Tempo" unit="km/h" show-label /><NumField v-if="e.kind === 'treadmill'" v-model="e.cardio.incline" label="Steigung" unit="%" show-label /><NumField v-if="e.kind === 'treadmill'" v-model="e.cardio.distance" label="Distanz" unit="km" show-label /><NumField v-else v-model="e.cardio.resistance" label="Widerstand" show-label /><NumField v-model="e.cardio.kcal" label="Kalorien" unit="kcal" show-label /></div>
           <p v-else>{{ [`${num(e.cardio.minutes)} min`, e.cardio.speed != null && `${num(e.cardio.speed)} km/h`, e.cardio.incline != null && `${num(e.cardio.incline)} % Steigung`, e.cardio.distance != null && `${num(e.cardio.distance)} km`, e.cardio.resistance != null && `Widerstand ${num(e.cardio.resistance)}`, e.cardio.kcal != null && `${num(e.cardio.kcal)} kcal`].filter(Boolean).join(' · ') }}</p>
         </template>
+        <SetRows v-else-if="edit && e.sets.some((x) => x.done)" :entry="e" @weight="(i, v, r) => { (r ? e.sets[i].right! : e.sets[i]).weight = v }" />
         <table v-else-if="e.sets.some((x) => x.done)" class="data">
-          <thead><tr><th>Satz</th><th class="r">Gewicht (kg)</th><th class="r">Wdh.{{ e.perSide ? ` ${e.perSide}` : '' }}</th></tr></thead>
-          <tbody><template v-for="(x, i) in e.sets" :key="i"><tr v-if="x.done"><td>{{ i + 1 }}</td>
-            <td class="r num"><NumField v-if="edit" v-model="x.weight" :label="`${e.name} Satz ${i + 1} Gewicht`" unit="kg" /><template v-else>{{ num(x.weight) }}</template></td>
-            <td class="r num"><NumField v-if="edit" v-model="x.reps" :label="`${e.name} Satz ${i + 1} Wiederholungen`" integer /><template v-else>{{ num(x.reps) }}</template></td></tr></template></tbody>
+          <thead><tr><th>Satz</th><th class="r">Gewicht (kg)</th><th class="r">{{ e.timed ? 'Sek.' : 'Wdh.' }}</th></tr></thead>
+          <tbody><template v-for="(x, i) in e.sets" :key="i"><template v-if="x.done"><tr v-for="(v, k) in sidesOf(x)" :key="k"><td>{{ i + 1 }}{{ x.right ? (k ? ' rechts' : ' links') : '' }}</td><td class="r num">{{ num(v.weight) }}</td><td class="r num">{{ num(v.reps) }}</td></tr></template></template></tbody>
         </table>
         <p v-if="exerciseVolume(e)" class="small muted">Volumen {{ num(exerciseVolume(e), 0) }} kg</p>
+        <p v-if="e.rir != null || e.technique" class="small muted">{{ [e.rir != null && `Reserve ${e.rir}${e.rir === 4 ? ' oder mehr' : ''} Wdh.`, e.technique && `Technik ${e.technique === 'clean' ? 'sauber' : 'unsauber'}`].filter(Boolean).join(' · ') }}</p>
         <p v-if="e.note" class="small">Notiz: {{ e.note }}</p><p v-if="e.complaint" class="small">Beschwerden: {{ e.complaint }}</p>
       </v-card>
     </div>
