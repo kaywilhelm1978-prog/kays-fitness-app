@@ -123,16 +123,16 @@ function choose(w: Workout) { picked.value = { day: data.today, id: w.id }; pick
     <section v-if="rows.length" class="stack">
       <h2>Übungen heute</h2>
       <label class="unit" :class="{ on: shown }">
-        <span class="check big"><input type="checkbox" :checked="!!shown" aria-label="Ganze Einheit abgeschlossen" @change="toggleUnit" /><span /></span>
         <span class="grow"><b>Ganze Einheit {{ shown ? 'abgeschlossen' : 'abschließen' }}</b><br /><span class="small muted">{{ done }} von {{ total }} Übungen erledigt</span></span>
+        <span class="check"><input type="checkbox" :checked="!!shown" aria-label="Ganze Einheit abgeschlossen" @change="toggleUnit" /><span /></span>
       </label>
       <div class="list">
         <div v-for="r in rows" :key="r.key" class="item">
-          <label class="check big"><input type="checkbox" :checked="r.done" :disabled="!!shown" :aria-label="`${r.name} erledigt`" @change="toggle(r)" /><span /></label>
           <router-link class="tap ln grow" :to="`/uebung/${r.exerciseId}`">
             <span class="p"><EquipmentPhoto :photo="r.photo" alt="" :kind="r.kind" /></span>
             <span class="grow"><b>{{ r.name }}</b><br /><span class="small muted">{{ r.text }}</span></span>
           </router-link>
+          <label class="check"><input type="checkbox" :checked="r.done" :disabled="!!shown" :aria-label="`${r.name} erledigt`" @change="toggle(r)" /><span /></label>
         </div>
       </div>
     </section>
@@ -174,9 +174,9 @@ function choose(w: Workout) { picked.value = { day: data.today, id: w.id }; pick
 .go { color: #06210f !important; flex: 1 1 220px; }
 .hero .v-btn { white-space: normal; }
 .list { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
-.item { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+.item { display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 0; }
 .ln { display: flex; gap: 12px; align-items: center; color: inherit; text-decoration: none; }
-.unit { display: flex; gap: 8px; align-items: center; padding: 10px 12px 10px 0; border-radius: 16px; background: rgb(var(--v-theme-surface)); cursor: pointer; }
+.unit { display: flex; gap: 8px; align-items: center; padding: 10px 6px 10px 16px; border-radius: 16px; background: rgb(var(--v-theme-surface)); cursor: pointer; }
 .unit.on { box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary)); }
 .p { width: 56px; height: 56px; border-radius: 12px; overflow: hidden; flex: none; }
 .opt { padding: 12px 14px; border-radius: 14px; background: rgba(var(--v-theme-on-surface), .07); }

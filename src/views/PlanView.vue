@@ -83,7 +83,6 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
         <div class="stack grow" style="gap: 8px">
           <p v-if="!d.all.length" class="muted reg">Regeneration</p>
           <v-card v-for="w in d.all" :key="w.id" class="row w">
-            <label class="check big"><input type="checkbox" :checked="!!doneIn(w)" :disabled="!w.items.length" :aria-label="`${w.title} diese Woche abgeschlossen`" @change="toggleUnit($event, w, d.date)" /><span /></label>
             <button type="button" class="tap grow" :aria-label="`${w.title} bearbeiten`" @click="edit(w)">
               <h3>{{ w.title }}</h3>
               <span class="small muted">{{ w.items.length }} Übungen · ≈ {{ estimateMinutes(w, data.exById, data.settings.restSeconds) }} min</span>
@@ -103,6 +102,7 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
                 <v-list-item :prepend-icon="Copy" title="Duplizieren" @click="duplicate(w)" />
               </v-list>
             </v-menu>
+            <label class="check"><input type="checkbox" :checked="!!doneIn(w)" :disabled="!w.items.length" :aria-label="`${w.title} diese Woche abgeschlossen`" @change="toggleUnit($event, w, d.date)" /><span /></label>
           </v-card>
         </div>
       </div>
@@ -157,7 +157,7 @@ async function deletePlan(p: Plan) { await data.removeRow('plans', p.id) }
 .dl { width: 92px; flex: none; display: flex; flex-direction: column; padding-top: 12px; overflow-wrap: anywhere; }
 .dl.now b { color: rgb(var(--v-theme-primary)); }
 .reg { padding: 12px 0; }
-.w { padding: 12px 4px 12px 6px; display: flex; gap: 6px; }
+.w { padding: 12px 6px 12px 14px; display: flex; gap: 0; }
 .chip svg { display: inline; vertical-align: -2px; }
 .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
 .pl { padding: 10px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .12); }
